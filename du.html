@@ -1590,24 +1590,13 @@
     return parts.join(' ');
   }
 
-  function renderSemPills(subject, activeSem) {
+  async function renderSemPills(subject, activeSem) {
     const el = document.getElementById('coreSemPills');
     if (!el) return;
-    // Never show "Loading semesters…" when we already have materials cached
-    // (static snapshot or localStorage) — avoids a stuck loading state while
-    // the Railway backend is still waking up.
-    if (duLoading && (!coreMaterials || coreMaterials.length === 0)) {
-      const cached = cacheGet(DU_MAT_CACHE_KEY, 7 * 24 * 60 * 60 * 1000) ||
-                     cacheGetLong(DU_MAT_CACHE_KEY, 7 * 24 * 60 * 60 * 1000);
-      if (cached && cached.length) {
-        // Populate from cache so pills render immediately without waiting
-        // for the Railway backend to wake up.
-        coreMaterials = cached.filter((m) => (m.category || '').toUpperCase() === 'CORE');
-        materialsCache = cached;
-      } else {
-        el.innerHTML = '<span style="font-size:13px;color:var(--muted);padding:9px 12px;display:inline-block;">Loading semesters…</span>';
-        return;
-      }
+    await ensureCoreMaterials();
+    if (!coreMaterials || coreMaterials.length === 0) {
+      el.innerHTML = '<span style="font-size:13px;color:var(--muted);padding:9px 12px;display:inline-block;">Loading semesters…</span>';
+      return;
     }
     el.innerHTML = CORE_SEMS.map((n) => {
       const cls = `core-sem-pill${n === activeSem ? ' active' : ''}`;
@@ -1626,7 +1615,8 @@
   }
   window.selectCoreSem = selectCoreSem;
 
-  function renderCoreTrackView(subject) {
+  async function renderCoreTrackView(subject) {
+    await ensureCoreMaterials();
     window.__coreSubject = subject;
     window.__coreTrack = null;
     window.__coreSem = null;
@@ -1672,7 +1662,8 @@
   }
   window.selectCoreTrack = selectCoreTrack;
 
-  function renderCoreSubjectView(subject, track) {
+  async function renderCoreSubjectView(subject, track) {
+    await ensureCoreMaterials();
     window.__coreSubject = subject;
     window.__coreTrack = track;
     window.__coreSem = null;
@@ -1693,7 +1684,8 @@
     document.getElementById('coreCatGrid').innerHTML = '';
   }
 
-  function renderCoreSubjectSem(subject, sem) {
+  async function renderCoreSubjectSem(subject, sem) {
+    await ensureCoreMaterials();
     const track = window.__coreTrack || '';
     window.__coreSem = sem;
     document.getElementById('coreSubjectSub').textContent = coreSubText(subject) || ((track ? track + ' · ' : '') + 'Semester ' + sem + ' — choose a material category');
@@ -1784,7 +1776,8 @@
     return llbNote + `<b>${catLabel} — ${subject} Semester ${semNum}</b>: ${catLine} ${semLine} ${tip} <em style="color:var(--muted)">Verify paper code/units from your college handout — this bridge updates when the official PDF is uploaded.</em>`;
   }
 
-  function renderCoreCategoryView(subject, sem, matCat) {
+  async function renderCoreCategoryView(subject, sem, matCat) {
+    await ensureCoreMaterials();
     const track = window.__coreTrack || '';
     window.__coreSubject = subject;
     window.__coreSem = sem;
@@ -2284,6 +2277,32 @@
       if (Date.now() - row.t > ttlMs) return null;
       return row.v;
     } catch (e) { return null; }
+  }
+
+  // Ensure coreMaterials is populated from cache or the static snapshot so that
+  // category views always show files — even when Railway is down/asleep,
+  // on first visit, or in incognito mode (no cache yet).
+  async function ensureCoreMaterials() {
+    if (coreMaterials && coreMaterials.length) return;
+    // 1) Try localStorage/sessionStorage cache
+    const cached = cacheGet(DU_MAT_CACHE_KEY, 7 * 24 * 60 * 60 * 1000) ||
+                   cacheGetLong(DU_MAT_CACHE_KEY, 7 * 24 * 60 * 60 * 1000);
+    if (cached && cached.length) {
+      materialsCache = cached;
+      coreMaterials = cached.filter((m) => (m.category || '').toUpperCase() === 'CORE');
+      return;
+    }
+    // 2) Fetch the static snapshot directly — always available from GitHub Pages.
+    try {
+      const r = await fetch(`${location.origin}/assets/data/materials.json?v=20261122`, { cache: 'force-cache' });
+      if (r.ok) {
+        const j = await r.json();
+        const all = (j.materials || []).filter((m) => (m.exam || '').toLowerCase() === 'du & college');
+        materialsCache = all;
+        coreMaterials = all.filter((m) => (m.category || '').toUpperCase() === 'CORE');
+        try { cacheSet(DU_MAT_CACHE_KEY, all); cacheSetLong(DU_MAT_CACHE_KEY, all); } catch (e) {}
+      }
+    } catch (e) { /* snapshot unreachable — coreMaterials stays empty */ }
   }
 
   async function fetchJsonRetry(url, tries = 3) {
