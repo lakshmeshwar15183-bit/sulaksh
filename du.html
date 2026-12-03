@@ -1356,18 +1356,18 @@
   }
 
   // ---- Deep-link restore: refresh & browser-back support (view-aware) ----
-  function replayCoreFromParts(p) {
+  async function replayCoreFromParts(p) {
     const [subject, track, sem, cat, view] = p;
     if (!subject) { backToCategories(); return; }
     // Apply the track from the hash so category views filter correctly.
     if (track) window.__coreTrack = track;
     window.__restoring = true;
     try {
-      if (view === 'viewCoreTrack' || !track) { goCoreTrack(subject); }
-      else if (view === 'viewCoreSubject' || !sem) { goCoreTrack(subject); selectCoreTrack(track); }
-      else if (view === 'viewCoreCategory' && cat) { goCoreSem(subject, sem || ''); openCoreCategory(subject, sem || '', cat); }
-      else if (view === 'viewCoreCategory' || !cat) { goCoreSem(subject, sem || ''); }
-      else { goCoreSem(subject, sem); openCoreCategory(subject, sem, cat); }
+      if (view === 'viewCoreTrack' || !track) { await goCoreTrack(subject); }
+      else if (view === 'viewCoreSubject' || !sem) { await goCoreTrack(subject); await selectCoreTrack(track); }
+      else if (view === 'viewCoreCategory' && cat) { await goCoreSem(subject, sem || ''); await openCoreCategory(subject, sem || '', cat); }
+      else if (view === 'viewCoreCategory' || !cat) { await goCoreSem(subject, sem || ''); }
+      else { await goCoreSem(subject, sem); await openCoreCategory(subject, sem, cat); }
     } finally { setTimeout(() => { window.__restoring = false; }, 0); }
   }
   function partsFromHash() {
@@ -1609,9 +1609,9 @@
     }).join('');
   }
 
-  function selectCoreSem(sem) {
+  async function selectCoreSem(sem) {
     const subject = window.__coreSubject || '';
-    renderCoreSubjectSem(subject, String(sem));
+    await renderCoreSubjectSem(subject, String(sem));
   }
   window.selectCoreSem = selectCoreSem;
 
@@ -1655,9 +1655,9 @@
     }).join('');
   }
 
-  function selectCoreTrack(track) {
+  async function selectCoreTrack(track) {
     const subject = window.__coreSubject || '';
-    renderCoreSubjectView(subject, track);
+    await renderCoreSubjectView(subject, track);
     setCoreView('viewCoreSubject');
   }
   window.selectCoreTrack = selectCoreTrack;
@@ -1678,7 +1678,7 @@
     }
     document.getElementById('coreSubjectSub').textContent = coreSubText(subject) || (isOthers ? 'Pick a semester to see syllabus, PYQs & notes.' : (track ? track + ' track — pick a semester' : 'Pick a semester to see its material categories.'));
     document.getElementById('coreBreadcrumb').innerHTML = coreBreadcrumb(subject, null, null, track);
-    renderSemPills(subject, null);
+    await renderSemPills(subject, null);
     document.getElementById('coreSemPrompt').textContent = CORE_DISPLAY[subject] ? 'Pick a semester to see syllabus, notes, PYQs & books.' : (isOthers ? 'Pick a semester to see syllabus, PYQs & notes.' : 'Pick a semester to see its material categories.');
     document.getElementById('coreSemPrompt').style.display = '';
     document.getElementById('coreCatGrid').innerHTML = '';
@@ -1689,7 +1689,7 @@
     const track = window.__coreTrack || '';
     window.__coreSem = sem;
     document.getElementById('coreSubjectSub').textContent = coreSubText(subject) || ((track ? track + ' · ' : '') + 'Semester ' + sem + ' — choose a material category');
-    renderSemPills(subject, Number(sem));
+    await renderSemPills(subject, Number(sem));
     document.getElementById('coreBreadcrumb').innerHTML = coreBreadcrumb(subject, sem, null, track);
     document.getElementById('coreSemPrompt').style.display = 'none';
     document.getElementById('coreCatGrid').innerHTML = coreCatsFor(subject).map((c) => {
@@ -1735,8 +1735,8 @@
     }).filter(Boolean).join('');
   }
 
-  function openCoreCategory(subject, sem, matCat) {
-    renderCoreCategoryView(subject, sem, matCat);
+  async function openCoreCategory(subject, sem, matCat) {
+    await renderCoreCategoryView(subject, sem, matCat);
     setCoreView('viewCoreCategory');
   }
   window.openCoreCategory = openCoreCategory;
@@ -1826,22 +1826,22 @@
       </div>`;
   }
 
-  function openCoreSubject(subject) {
+  async function openCoreSubject(subject) {
     if (subject === 'B.Sc.') {
       openBscView();
       return;
     }
     if (BSC_SUBJECTS.includes(subject) || subject === 'B.Com (Hons)') {
-      renderCoreSubjectView(subject, 'Honours');
+      await renderCoreSubjectView(subject, 'Honours');
       setCoreView('viewCoreSubject');
       return;
     }
-    renderCoreTrackView(subject);
+    await renderCoreTrackView(subject);
     setCoreView('viewCoreTrack');
   }
   window.openCoreSubject = openCoreSubject;
 
-  function goCoreTrack(subject) {
+  async function goCoreTrack(subject) {
     window.__coreSubject = subject;
     if (subject === 'B.Sc.') {
       openBscView();
@@ -1863,14 +1863,14 @@
       openCoreOthers();
       return;
     }
-    renderCoreTrackView(subject);
+    await renderCoreTrackView(subject);
     setCoreView('viewCoreTrack');
   }
   window.goCoreTrack = goCoreTrack;
 
-  function goCoreSem(subject, sem) {
+  async function goCoreSem(subject, sem) {
     window.__coreSubject = subject;
-    renderCoreSubjectSem(subject, sem);
+    await renderCoreSubjectSem(subject, sem);
     setCoreView('viewCoreSubject');
   }
   window.goCoreSem = goCoreSem;
@@ -1904,8 +1904,8 @@
   }
   window.openCoreProgrammes = openCoreProgrammes;
 
-  function openCoreProgramme(file) {
-    renderCoreSubjectView(file, 'General');
+  async function openCoreProgramme(file) {
+    await renderCoreSubjectView(file, 'General');
     setCoreView('viewCoreSubject');
   }
   window.openCoreProgramme = openCoreProgramme;
@@ -1939,9 +1939,9 @@
   }
   window.openCoreOthers = openCoreOthers;
 
-  function openCoreOtherSubject(file) {
+  async function openCoreOtherSubject(file) {
     // Direct semester view — no Honours/As Major/As Minor step for Others.
-    renderCoreSubjectView(file, '');
+    await renderCoreSubjectView(file, '');
     setCoreView('viewCoreSubject');
   }
   window.openCoreOtherSubject = openCoreOtherSubject;
@@ -1976,10 +1976,10 @@
   }
   window.openBscView = openBscView;
 
-  function openBscSubject(subject) {
+  async function openBscSubject(subject) {
     window.__coreSubject = subject;
     window.__coreTrack = 'Honours';
-    renderCoreSubjectView(subject, 'Honours');
+    await renderCoreSubjectView(subject, 'Honours');
     setCoreView('viewCoreSubject');
   }
   window.openBscSubject = openBscSubject;
@@ -2439,7 +2439,7 @@
   }
 
   // Render a complete materials payload (static snapshot, live API, or cache).
-  function renderMaterialData(data, subjectDBLocal, { fromCache = false, showErrors = true } = {}) {
+  async function renderMaterialData(data, subjectDBLocal, { fromCache = false, showErrors = true } = {}) {
     subjectDB = subjectDBLocal;
     try {
       const mats = (data.materials || []).filter((m) => (m.exam || '').toLowerCase() === 'du & college');
@@ -2461,7 +2461,7 @@
         if (countEl) countEl.textContent = catMats.length + ' file' + (catMats.length === 1 ? '' : 's');
       });
       duLoading = false;
-      try { renderSemPills(window.__coreSubject || '', window.__coreSem ? Number(window.__coreSem) : null); } catch(e){}
+      try { await renderSemPills(window.__coreSubject || '', window.__coreSem ? Number(window.__coreSem) : null); } catch(e){}
       // Re-render current core view if user navigated before data arrived (fix race: pills stuck empty)
       try {
         const curView = window.__coreViewId;
@@ -2471,14 +2471,14 @@
         const curCat = window.__coreCat;
         if (curSub && curView) {
           if (curView === 'viewCoreSubject' && curSub) {
-            if (curSem) renderCoreSubjectSem(curSub, curSem);
-            else renderCoreSubjectView(curSub, curTrack);
+            if (curSem) await renderCoreSubjectSem(curSub, curSem);
+            else await renderCoreSubjectView(curSub, curTrack);
           } else if (curView === 'viewCoreTrack' && curSub) {
-            renderCoreTrackView(curSub);
+            await renderCoreTrackView(curSub);
           } else if (curView === 'viewCoreCategory' && curSub && curSem && curCat) {
-            renderCoreCategoryView(curSub, curSem, curCat);
+            await renderCoreCategoryView(curSub, curSem, curCat);
           } else if (curView === 'viewCoreSubject' || curView === 'viewCoreTrack' || curView === 'viewCoreCategory') {
-            renderSemPills(curSub, curSem ? Number(curSem) : null);
+            await renderSemPills(curSub, curSem ? Number(curSem) : null);
           }
         }
       } catch(e){ console.error('[du] reload current view', e); }
@@ -2531,7 +2531,7 @@
     // Render the static snapshot immediately. The page must never wait for
     // Railway (or show "Guide available") while the live API is slow/down.
     if (data) {
-      renderMaterialData(data, subjectDBLocal, { showErrors });
+      await renderMaterialData(data, subjectDBLocal, { showErrors });
     }
 
     // (2) Live API for fresher data when reachable (worker, then backend direct).
@@ -2604,15 +2604,15 @@
         renderCoreGrid([]);
       } else {
         // We have cached materials — render them instead of 0.
-        renderMaterialData({ materials: coreMaterials }, subjectDBLocal, { fromCache: true, showErrors });
+        await renderMaterialData({ materials: coreMaterials }, subjectDBLocal, { fromCache: true, showErrors });
       }
       duLoading = false;
-      try { renderSemPills(window.__coreSubject || '', window.__coreSem ? Number(window.__coreSem) : null); } catch(e){}
+      try { await renderSemPills(window.__coreSubject || '', window.__coreSem ? Number(window.__coreSem) : null); } catch(e){}
       if (showErrors) showDuErrorBanner();
       return;
     }
 
-    renderMaterialData(data, subjectDBLocal, { fromCache, showErrors });
+    await renderMaterialData(data, subjectDBLocal, { fromCache, showErrors });
   }
 
   window.__duRetryLoad = function () {
