@@ -2480,6 +2480,9 @@
 
   async function loadMaterials({ showErrors = true } = {}) {
     duLoading = true;
+    // Populate coreMaterials from cache/snapshot FIRST so the page never
+    // shows 0 materials even if the Railway backend is unreachable.
+    await ensureCoreMaterials();
     // Show loading in semester pills if user is already in that view
     try { renderSemPills(window.__coreSubject || '', window.__coreSem ? Number(window.__coreSem) : null); } catch(e){}
     let data = null;
@@ -2555,22 +2558,27 @@
     subjectDB = subjectDBLocal;
 
     if (!data) {
-      // No live data and no cache: static lists so nothing ever disappears
-      // completely, plus a visible retry banner instead of silent "0".
-      coreMaterials = [];
-      CATEGORIES.forEach((cat) => {
-        if (cat === 'CORE') return;
-        const staticList = STATIC_SUBJECTS[cat];
-        if (staticList && staticList.length) {
-          try { renderCategory(cat, []); } catch (e) { console.error('[du] render ' + cat, e); }
-          const countEl = document.getElementById('catCount-' + cat);
-          if (countEl) countEl.textContent = staticList.length + ' subject' + (staticList.length === 1 ? '' : 's');
-        } else {
-          const g = document.getElementById('subj-' + cat);
-          if (g) g.innerHTML = '<div class="mat-empty">Could not load materials.</div>';
-        }
-      });
-      renderCoreGrid([]);
+      // Don't wipe coreMaterials if ensureCoreMaterials() already populated
+      // them from cache/snapshot — use the existing data instead of 0.
+      if (!coreMaterials || coreMaterials.length === 0) {
+        coreMaterials = [];
+        CATEGORIES.forEach((cat) => {
+          if (cat === 'CORE') return;
+          const staticList = STATIC_SUBJECTS[cat];
+          if (staticList && staticList.length) {
+            try { renderCategory(cat, []); } catch (e) { console.error('[du] render ' + cat, e); }
+            const countEl = document.getElementById('catCount-' + cat);
+            if (countEl) countEl.textContent = staticList.length + ' subject' + (staticList.length === 1 ? '' : 's');
+          } else {
+            const g = document.getElementById('subj-' + cat);
+            if (g) g.innerHTML = '<div class="mat-empty">Could not load materials.</div>';
+          }
+        });
+        renderCoreGrid([]);
+      } else {
+        // We have cached materials — render them instead of 0.
+        renderMaterialData({ materials: coreMaterials }, subjectDBLocal, { fromCache: true, showErrors });
+      }
       duLoading = false;
       try { renderSemPills(window.__coreSubject || '', window.__coreSem ? Number(window.__coreSem) : null); } catch(e){}
       if (showErrors) showDuErrorBanner();
