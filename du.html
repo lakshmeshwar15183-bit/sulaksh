@@ -2279,30 +2279,53 @@
     } catch (e) { return null; }
   }
 
-  // Ensure coreMaterials is populated from cache or the static snapshot so that
-  // category views always show files — even when Railway is down/asleep,
-  // on first visit, or in incognito mode (no cache yet).
+  // Ensure coreMaterials is ALWAYS populated before any view renders.
+  // Tiers: localStorage cache → sessionStorage cache → static snapshot fetch (with retries).
+  // Never returns empty if any source has data. Populates cache on every success.
   async function ensureCoreMaterials() {
     if (coreMaterials && coreMaterials.length) return;
-    // 1) Try localStorage/sessionStorage cache
-    const cached = cacheGet(DU_MAT_CACHE_KEY, 7 * 24 * 60 * 60 * 1000) ||
-                   cacheGetLong(DU_MAT_CACHE_KEY, 7 * 24 * 60 * 60 * 1000);
-    if (cached && cached.length) {
-      materialsCache = cached;
-      coreMaterials = cached.filter((m) => (m.category || '').toUpperCase() === 'CORE');
+
+    // 1) Try persistent localStorage cache first (survives refresh/tab close).
+    const cachedLong = cacheGetLong(DU_MAT_CACHE_KEY, 7 * 24 * 60 * 60 * 1000);
+    if (cachedLong && cachedLong.length) {
+      materialsCache = cachedLong;
+      coreMaterials = cachedLong.filter((m) => (m.category || '').toUpperCase() === 'CORE');
+      try { cacheSet(DU_MAT_CACHE_KEY, cachedLong); } catch (e) {}
       return;
     }
-    // 2) Fetch the static snapshot directly — always available from GitHub Pages.
-    try {
-      const r = await fetch(`${location.origin}/assets/data/materials.json?v=20261122`, { cache: 'force-cache' });
-      if (r.ok) {
-        const j = await r.json();
-        const all = (j.materials || []).filter((m) => (m.exam || '').toLowerCase() === 'du & college');
-        materialsCache = all;
-        coreMaterials = all.filter((m) => (m.category || '').toUpperCase() === 'CORE');
-        try { cacheSet(DU_MAT_CACHE_KEY, all); cacheSetLong(DU_MAT_CACHE_KEY, all); } catch (e) {}
-      }
-    } catch (e) { /* snapshot unreachable — coreMaterials stays empty */ }
+    // 2) Try sessionStorage cache (survives refresh within same tab).
+    const cachedSession = cacheGet(DU_MAT_CACHE_KEY, 24 * 60 * 60 * 1000);
+    if (cachedSession && cachedSession.length) {
+      materialsCache = cachedSession;
+      coreMaterials = cachedSession.filter((m) => (m.category || '').toUpperCase() === 'CORE');
+      try { cacheSetLong(DU_MAT_CACHE_KEY, cachedSession); } catch (e) {}
+      return;
+    }
+    // 3) Fetch the static snapshot from GitHub Pages — always available, no Railway needed.
+    // Retry up to 3 times with backoff so a transient network blip doesn't leave us empty.
+    let all = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const r = await fetch(`${location.origin}/assets/data/materials.json?v=${Date.now()}`, {
+          cache: 'no-store',
+        });
+        if (r.ok) {
+          const j = await r.json();
+          all = (j.materials || []).filter((m) => (m.exam || '').toLowerCase() === 'du & college');
+          if (all && all.length) break;
+        }
+      } catch (e) { /* retry */ }
+      if (attempt < 2) await new Promise((res) => setTimeout(res, 800 * (attempt + 1)));
+    }
+    if (all && all.length) {
+      materialsCache = all;
+      coreMaterials = all.filter((m) => (m.category || '').toUpperCase() === 'CORE');
+      try {
+        cacheSet(DU_MAT_CACHE_KEY, all);
+        cacheSetLong(DU_MAT_CACHE_KEY, all);
+      } catch (e) {}
+    }
+    // If all sources fail, coreMaterials stays empty — renderMaterialData handles the fallback.
   }
 
   async function fetchJsonRetry(url, tries = 3) {
@@ -2420,8 +2443,12 @@
     subjectDB = subjectDBLocal;
     try {
       const mats = (data.materials || []).filter((m) => (m.exam || '').toLowerCase() === 'du & college');
-      materialsCache = mats;
-      coreMaterials = mats.filter((m) => (m.category || '').toUpperCase() === 'CORE');
+      // Never wipe coreMaterials if incoming data is empty — keep the
+      // cached/snapshot data we already loaded.
+      if (mats && mats.length) {
+        materialsCache = mats;
+        coreMaterials = mats.filter((m) => (m.category || '').toUpperCase() === 'CORE');
+      }
       // Core grid renders FIRST — it must never be left blank because a
       // later category failed.
       renderCoreGrid(mats);
